@@ -169,7 +169,7 @@ func Init(opts ...any) *Dependencies {
 		TLSHandshakeTimeout: 5 * time.Second * time.Duration(TimeoutMult),
 		DisableKeepAlives:   true,
 	}, Timeout: 1 * time.Minute * time.Duration(TimeoutMult)}
-	t := tower.NewTower(towerClient, TowerURL, &kp, sugar)
+	t := tower.NewTower(towerClient, TowerURL)
 
 	return &Dependencies{
 		Log:    sugar,

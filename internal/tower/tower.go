@@ -2,27 +2,17 @@
 package tower
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
-	"time"
 
-	"github.com/manifold-inc/targon/internal/attest"
-	"github.com/manifold-inc/targon/internal/attest/nonce"
-
-	"github.com/centrifuge/go-substrate-rpc-client/v4/signature"
 	"github.com/manifold-inc/manifold-sdk/lib/utils"
-	"github.com/subtrahend-labs/gobt/boilerplate"
-	"go.uber.org/zap"
 )
 
 type Tower struct {
 	client *http.Client
-	log    *zap.SugaredLogger
-	hotkey *signature.KeyringPair
 	url    string
 }
 
@@ -39,38 +29,23 @@ type Auction struct {
 	MinClusterSize int `json:"min_cluster_size" bson:"min_cluster_size"`
 }
 
-type AttestBody struct {
-	Nonce string `json:"nonce"`
-}
-
-func NewTower(client *http.Client, url string, hotkey *signature.KeyringPair, log *zap.SugaredLogger) *Tower {
+func NewTower(client *http.Client, url string) *Tower {
 	return &Tower{
 		client: client,
-		log:    log,
-		hotkey: hotkey,
 		url:    url,
 	}
 }
 
 func (t *Tower) AuctionDetails() (*Auctions, error) {
-	attest, err := GetAttestation(t.log, nonce.NewNonce(t.hotkey.Address), t.hotkey)
+	res, err := t.client.Get(fmt.Sprintf("%s/api/v2/auctions", t.url))
 	if err != nil {
-		return nil, utils.Wrap("failed getting attestation", err)
-	}
-	postBody, _ := json.Marshal(attest)
-	req, err := http.NewRequest("POST", fmt.Sprintf("%s/api/v2/auctions", t.url), bytes.NewBuffer(postBody))
-	if err != nil {
-		return nil, utils.Wrap("failed to generate request to tower", err)
-	}
-	res, err := t.client.Do(req)
-	if err != nil {
-		return nil, utils.Wrap("failed to generate request to tower", err)
+		return nil, utils.Wrap("failed sending request to tower", err)
 	}
 	defer func() {
 		_ = res.Body.Close()
 	}()
 	body, err := io.ReadAll(res.Body)
-	if res.StatusCode != 200 {
+	if res.StatusCode != http.StatusOK {
 		return nil, utils.Wrap("non 200 status code", fmt.Errorf("%d: %s", res.StatusCode, string(body)))
 	}
 	if err != nil {
@@ -81,63 +56,8 @@ func (t *Tower) AuctionDetails() (*Auctions, error) {
 	if err != nil {
 		return nil, utils.Wrap("failed to unmarshal body", err)
 	}
+	if aucDetails.TaoPrice <= 0 || len(aucDetails.BurnDistribution) == 0 {
+		return nil, errors.New("tower response is missing tao price or burn distribution")
+	}
 	return &aucDetails, nil
-}
-
-func GetAttestation(log *zap.SugaredLogger, nonce string, kp *signature.KeyringPair) (*attest.AttestationResponse, error) {
-	tr := &http.Transport{
-		TLSHandshakeTimeout: 5 * time.Second,
-		MaxConnsPerHost:     1,
-		DisableKeepAlives:   true,
-	}
-	client := &http.Client{Transport: tr, Timeout: 5 * time.Minute}
-	data := AttestBody{Nonce: nonce}
-	body, _ := json.Marshal(data)
-	req, err := http.NewRequest(
-		"POST",
-		"http://host.docker.internal:8080/api/v1/evidence",
-		bytes.NewBuffer(body),
-	)
-	if err != nil {
-		log.Debugw("Failed to generate request to miner", "error", err)
-		return nil, err
-	}
-
-	headers, _ := boilerplate.GetEpistulaHeaders(*kp, kp.Address, body)
-	req.Header.Set("Content-Type", "application/json")
-	for key, value := range headers {
-		req.Header.Set(key, value)
-	}
-	// Epistula headers include `Connection: keep-alive`, but this client disables keep-alives
-	// and sets req.Close=true. Avoid conflicting/duplicate Connection semantics.
-	req.Header.Del("Connection")
-	req.Close = true
-	resp, err := client.Do(req)
-	if err != nil {
-		log.Debugw("Failed sending request to miner", "error", err)
-		return nil, err
-	}
-	defer func() {
-		_ = resp.Body.Close()
-	}()
-	if resp.StatusCode != http.StatusOK {
-		log.Debugw(
-			"Bad status code from miner attest",
-			"status",
-			fmt.Sprintf("%d", resp.StatusCode),
-		)
-		return nil, errors.New("Bad status code from miner attest: " + resp.Status)
-	}
-	resBody, err := io.ReadAll(resp.Body)
-	if err != nil {
-		log.Debugw("Failed reading response", "error", err)
-		return nil, err
-	}
-	var attestRes attest.AttestationResponse
-	err = json.Unmarshal(resBody, &attestRes)
-	if err != nil {
-		log.Debugw("Failed unmarshaling response", "error", err)
-		return nil, err
-	}
-	return &attestRes, nil
 }
