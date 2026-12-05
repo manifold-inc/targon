@@ -33,9 +33,6 @@ VALIDATOR_IP="ipv4 address of the vali"
 
 ### Optional
 
-# Sets a multiplier on all http connection timeouts
-TIMEOUT_MULT=1
-
 ## Sends discord notifications for things like setting weights
 # DISCORD_URL=
 

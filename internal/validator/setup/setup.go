@@ -92,6 +92,7 @@ func Init(opts ...any) *Dependencies {
 		sugar.Error("Failed converting env variable TIMEOUT_MULT to int")
 		TimeoutMult = 1
 	}
+	TimeoutMult = max(TimeoutMult, 1)
 	sugar.Infof("Running with TIMEOUT_MULT=%d", time.Duration(TimeoutMult))
 
 	AttestRateStr := GetEnv("ATTEST_RATE", ".95")
@@ -99,7 +100,6 @@ func Init(opts ...any) *Dependencies {
 	if err != nil {
 		sugar.Error("Failed converting env ATTEST_RATE to float")
 		AttestRate = .95
-		TimeoutMult = 1
 	}
 	AttestRate = min(AttestRate, .95)
 	sugar.Infof("Running with ATTEST_RATE=%f", AttestRate)
