@@ -3,18 +3,26 @@
 **Validator Prerequisites**
 
 - Basic compute resources (any CPU server)
+- Docker with the Compose plugin, `git` and `make`
 
 ## Validator Installation
 
-**1. Set Up the Validator CPU Server**
+**1. Clone the Repository**
 
-Deploy on an AMD SEV-SNP enabled server. We recommend
-[Latitude](https://www.latitude.sh/) m4.metal.medium boxes running Ubuntu
-26.04.
+```bash
+git clone https://github.com/manifold-inc/targon.git
+cd targon
+```
 
 **2. Environment Setup**
 
-Create a `.env` file in the project directory:
+Create a `.env` file in the project directory and restrict it to your user,
+since it holds your hotkey phrase:
+
+```bash
+cp deploy/.env.example .env
+chmod 600 .env
+```
 
 ```bash
 ### Required
@@ -46,47 +54,22 @@ TIMEOUT_MULT=1
 > one result as the username and the other as the password. These **do not**
 > need to be double-quoted in the `.env` file.
 
-**3. Pull the Validator VM**
+> **Note:** The compose file publishes Mongo on port 27017 on all interfaces,
+> so these credentials are the only thing protecting it.
 
-Run the `tvm/install` binary on the CPU server with the following arguments:
-
-- `--hotkey-phrase`: Your validator hotkey phrase
-- `--node-type`: `vali-cpu`
-- `--submit`: Actually submit and download the image
-- `--service-url`: `http://tvm.targon.com`
-- `--vm-download-dir`: Location to download the VM to (e.g. `/vms/manifold`)
-
-**4. Start the VM**
-
-Go to the VM download directory and enter the newly created (unzipped) folder,
-then start the VM:
+**3. Start the Validator**
 
 ```bash
-sudo launch_vm.sh
+make up-validator
 ```
 
-To stop the VM, find the QEMU process ID and kill it:
+This builds the images and starts the validator, the weights API and Mongo.
+
+To stop the validator:
 
 ```bash
-ps -aux | grep qemu
-sudo kill -9 [pid]
+make down-validator
 ```
-
-where `[pid]` is the second column of the output row that starts with `root`.
-
-**5. Start the Validator**
-
-To initialize the validator, first install `sn4` **on the server hosting the
-VM** (see the CLI docs for installation), then run:
-
-```bash
-sn4 vali init [path to .env file]
-```
-
-You will be prompted to confirm the environment file before it is applied. This
-command must be run on the server where the VM is running; otherwise, pass
-`--ip` with the IP address of that server. Once confirmed, the validator starts
-with the provided environment variables.
 
 ## Validator Monitoring and Maintenance
 
@@ -95,21 +78,18 @@ with the provided environment variables.
 First, list the running containers:
 
 ```bash
-sn4 vali containers
+docker compose --env-file .env -f deploy/docker-compose-validator.yml ps
 ```
 
-Then view the logs of any container:
+Then view the logs of any service:
 
 ```bash
-sn4 vali logs --container [container name]
+docker compose --env-file .env -f deploy/docker-compose-validator.yml logs -f validator
 ```
 
 **Updates**
 
-To update the validator running in the VM, either re-pull and re-initialize the
-VM, or run:
-
 ```bash
-sn4 vali update
+git pull
+make up-validator
 ```
-
